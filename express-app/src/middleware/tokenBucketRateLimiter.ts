@@ -1,10 +1,9 @@
 import { NextFunction, Request, Response } from "express";
-import { redis } from "../config/redis.js";
+import { redis } from "../config/redis";
 
 const CAPACITY = 10;
 const REFILL_RATE = 5;
 const TOKEN_COST = 1;
-const KEY_TTL_SECONDS = 120;
 
 const tokenBucketScript = `
   local key = KEYS[1]
@@ -13,68 +12,54 @@ const tokenBucketScript = `
   local capacity = tonumber(ARGV[2])
   local refill_rate = tonumber(ARGV[3])
   local cost = tonumber(ARGV[4])
-  local ttl = tonumber(ARGV[5])
 
-  local tokens = redis.call(
-    "HGET",
-    key,
-    "tokens"
+  local tokens = tonumber(
+    redis.call("HGET", key, "tokens")
   )
 
-  local last_refill = redis.call(
-    "HGET",
-    key,
-    "lastRefill"
+  local last_refill = tonumber(
+    redis.call("HGET", key, "lastRefill")
   )
 
-  -- First request: initialize bucket
-  if tokens == false then
+  if tokens == nil then
     tokens = capacity
-    last_refill = now
-  else
-    tokens = tonumber(tokens)
-    last_refill = tonumber(last_refill)
+  end
 
-    -- Calculate elapsed time in seconds
-    local elapsed =
-      (now - last_refill) / 1000
-
-    -- Calculate newly generated tokens
-    local refill =
-      elapsed * refill_rate
-
-    -- Never exceed bucket capacity
-    tokens = math.min(
-      capacity,
-      tokens + refill
-    )
-
-    -- Update refill timestamp
+  if last_refill == nil then
     last_refill = now
   end
 
+  local elapsed =
+    (now - last_refill) / 1000
+
+  local refill =
+    elapsed * refill_rate
+
+  tokens = math.min(
+    capacity,
+    tokens + refill
+  )
+
   local allowed = 0
 
-  -- Consume token if available
   if tokens >= cost then
     tokens = tokens - cost
     allowed = 1
   end
 
-  -- Save bucket state
   redis.call(
     "HSET",
     key,
     "tokens",
     tokens,
     "lastRefill",
-    last_refill
+    now
   )
 
   redis.call(
     "EXPIRE",
     key,
-    ttl
+    120
   )
 
   return {
@@ -95,14 +80,12 @@ export async function tokenBucketRateLimiter(req: Request, res: Response, next: 
 				now.toString(),
 				CAPACITY.toString(),
 				REFILL_RATE.toString(),
-				TOKEN_COST.toString(),
-				KEY_TTL_SECONDS.toString()
+				TOKEN_COST.toString()
 			]
 		});
 
 		const [allowed, remainingTokens] = result as [number, number];
-		const tokens = Number(remainingTokens);
-		const remaining = Math.floor(tokens);
+		const remaining = Math.floor(Number(remainingTokens));
 
 		res.setHeader("RateLimit-Limit", CAPACITY);
 		res.setHeader("RateLimit-Remaining", remaining);
@@ -115,7 +98,7 @@ export async function tokenBucketRateLimiter(req: Request, res: Response, next: 
 
 		next();
 	} catch (error) {
-		console.error("Token Bucket Rate Limiter Error:", error);
+		console.error("Token bucket rate limiter error:", error);
 
 		// Fail open
 		next();
