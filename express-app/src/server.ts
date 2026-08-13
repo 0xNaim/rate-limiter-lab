@@ -3,6 +3,7 @@ import express from "express";
 import { connectRedis } from "./config/redis";
 import { rateLimiter } from "./middleware/rateLimiter";
 import { slidingWindowRateLimiter } from "./middleware/slidingWindowRateLimiter";
+import { tokenBucketRateLimiter } from "./middleware/tokenBucketRateLimiter";
 
 dotenv.config();
 
@@ -25,6 +26,12 @@ app.get("/api/test", rateLimiter, (_req, res) => {
 app.get("/api/sliding-test", slidingWindowRateLimiter, (_req, res) => {
 	res.json({
 		message: "Hello from sliding window test endpoint"
+	});
+});
+
+app.get("/api/token-test", tokenBucketRateLimiter, (_req, res) => {
+	res.json({
+		message: "Hello from token bucket test endpoint"
 	});
 });
 
