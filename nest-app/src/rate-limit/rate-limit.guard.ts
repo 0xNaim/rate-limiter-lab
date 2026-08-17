@@ -5,13 +5,11 @@ import {
   HttpStatus,
   Injectable,
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { randomUUID } from 'crypto';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { RedisService } from 'src/redis/redis.service';
-
-const LIMIT = 5;
-const WINDOW_SECONDS = 60;
-const WINDOW_MS = WINDOW_SECONDS * 1000;
+import { RATE_LIMIT_KEY, RateLimitOptions } from './rate-limit.decorator';
 
 const slidingWindowScript = `
   local key = KEYS[1]
@@ -63,10 +61,26 @@ const slidingWindowScript = `
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
-  constructor(private readonly redisService: RedisService) {}
+  constructor(
+    private readonly reflector: Reflector,
+    private readonly redisService: RedisService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
+    const options = this.reflector.get<RateLimitOptions>(
+      RATE_LIMIT_KEY,
+      context.getHandler(),
+    );
+
+    if (!options) {
+      return true; // No rate limit applied
+    }
+
+    const { limit, window } = options;
+
+    const windowMs = window * 1000; // Convert window from seconds to milliseconds
     const request = context.switchToHttp().getRequest<Request>();
+    const response = context.switchToHttp().getResponse<Response>();
     const redis = this.redisService.getClient();
 
     const clientIp = request.ip;
@@ -78,19 +92,26 @@ export class RateLimitGuard implements CanActivate {
       keys: [key],
       arguments: [
         now.toString(),
-        WINDOW_MS.toString(),
-        LIMIT.toString(),
+        windowMs.toString(),
+        limit.toString(),
         requestId,
       ],
     });
 
     const [allowed, current] = result as [number, number];
     const count = Number(current);
-    const remaining = Math.max(0, LIMIT - count);
+    const remaining = Math.max(0, limit - count);
+    const resetTime = now + window * 1000;
+
+    response.setHeader('X-RateLimit-Limit', limit);
+    response.setHeader('X-RateLimit-Remaining', remaining);
+    response.setHeader('X-RateLimit-Reset', Math.floor(resetTime / 1000));
 
     console.log({
       ip: clientIp,
       key,
+      limit,
+      window,
       allowed,
       count,
       remaining,

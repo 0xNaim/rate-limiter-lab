@@ -1,16 +1,50 @@
-import { Controller, Get, UseGuards } from '@nestjs/common';
+import { Controller, Get, Post, UseGuards } from '@nestjs/common';
+
+import { RateLimit } from './rate-limit/rate-limit.decorator';
 import { RateLimitGuard } from './rate-limit/rate-limit.guard';
-import { RedisService } from './redis/redis.service';
 
 @Controller()
 export class AppController {
-  constructor(private readonly redisService: RedisService) {}
+  @Get()
+  hello() {
+    return {
+      message: 'Hello World',
+    };
+  }
 
   @UseGuards(RateLimitGuard)
-  @Get('rate-test')
-  rateTest() {
+  @RateLimit({
+    limit: 10,
+    window: 60,
+  })
+  @Post('upload')
+  upload() {
     return {
-      message: 'Request allowed',
+      message: 'Upload allowed',
+    };
+  }
+
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    limit: 5,
+    window: 60,
+  })
+  @Post('login')
+  login() {
+    return {
+      message: 'Login allowed',
+    };
+  }
+
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    limit: 100,
+    window: 60,
+  })
+  @Get('products')
+  products() {
+    return {
+      message: 'Products returned',
     };
   }
 }
