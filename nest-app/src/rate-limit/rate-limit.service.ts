@@ -69,6 +69,7 @@ export class RateLimitService {
     limit: number,
     windowSeconds: number,
   ): Promise<RateLimitResult> {
+    await this.redisService.ensureConnection();
     const redis = this.redisService.getClient();
 
     const key = `rate-limit:nest:${identity}`;

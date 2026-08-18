@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-unsafe-enum-comparison */
 import {
   CanActivate,
   ExecutionContext,
@@ -8,7 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
 import { RATE_LIMIT_KEY, RateLimitOptions } from './rate-limit.decorator';
-import { RateLimitService } from './rate-limit/rate-limit.service';
+import { RateLimitService } from './rate-limit.service';
 
 @Injectable()
 export class RateLimitGuard implements CanActivate {
@@ -33,29 +34,55 @@ export class RateLimitGuard implements CanActivate {
     const clientIp = request.ip;
     const identity = `id:${clientIp}`;
 
-    const result = await this.rateLimitService.check(
-      identity,
-      options.limit,
-      options.window,
-    );
+    try {
+      const result = await this.rateLimitService.check(
+        identity,
+        options.limit,
+        options.window,
+      );
 
-    response.setHeader('X-RateLimit-Limit', result.limit);
-    response.setHeader('X-RateLimit-Remaining', result.remaining);
+      response.setHeader('X-RateLimit-Limit', result.limit);
+      response.setHeader('X-RateLimit-Remaining', result.remaining);
 
-    console.log({
-      identity,
-      limit: result.limit,
-      count: result.count,
-      remaining: result.remaining,
-    });
+      console.log({
+        identity,
+        limit: result.limit,
+        count: result.count,
+        remaining: result.remaining,
+      });
 
-    if (!result.allowed) {
+      if (!result.allowed) {
+        throw new HttpException(
+          'Too Many Requests',
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+
+      return true;
+    } catch (error) {
+      // If this is already our 429, don't convert it into 503
+      if (
+        error instanceof HttpException &&
+        error.getStatus() === HttpStatus.TOO_MANY_REQUESTS
+      ) {
+        throw error;
+      }
+
+      // Redis / infrastructure failure
+      console.error('Rate limiter infrastructure error: ', error);
+
+      if (options.failureMode === 'open') {
+        console.warn('Rate limiter: FAIL OPEN');
+        return true;
+      }
+
+      // Fail closed
+      console.error('Rate limiter: FAIL CLOSED');
+
       throw new HttpException(
-        'Too Many Requests',
-        HttpStatus.TOO_MANY_REQUESTS,
+        'Rate limiter temporarily unavailable',
+        HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
-
-    return true;
   }
 }

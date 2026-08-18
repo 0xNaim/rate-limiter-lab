@@ -16,6 +16,7 @@ export class AppController {
   @RateLimit({
     limit: 10,
     window: 60,
+    failureMode: 'closed',
   })
   @Post('upload')
   upload() {
@@ -28,6 +29,7 @@ export class AppController {
   @RateLimit({
     limit: 5,
     window: 60,
+    failureMode: 'closed',
   })
   @Post('login')
   login() {
@@ -40,6 +42,7 @@ export class AppController {
   @RateLimit({
     limit: 100,
     window: 60,
+    failureMode: 'open',
   })
   @Get('products')
   products() {
