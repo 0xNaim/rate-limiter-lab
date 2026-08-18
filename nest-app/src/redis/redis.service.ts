@@ -11,16 +11,34 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       url: this.configService.getOrThrow<string>('REDIS_URL'),
 
       socket: {
-        reconnectStrategy: false,
+        reconnectStrategy: (retries) => {
+          const delay = Math.min(100 * 2 ** retries, 3000);
+          const jitter = Math.floor(Math.random() * 200);
+          const reconnectDelay = delay + jitter;
+
+          console.warn(
+            `Redis reconnect attempt ${retries + 1}, retrying in ${reconnectDelay}ms`,
+          );
+
+          return reconnectDelay;
+        },
       },
     });
 
+    this.registerEventHandlers();
+  }
+
+  private registerEventHandlers() {
     this.client.on('connect', () => {
       console.log('Redis connecting...');
     });
 
     this.client.on('ready', () => {
-      console.log('Redis ready');
+      console.log('Redis connection ready');
+    });
+
+    this.client.on('reconnecting', () => {
+      console.warn('Redis reconnecting...');
     });
 
     this.client.on('end', () => {
@@ -36,10 +54,10 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     try {
       await this.client.connect();
 
-      console.log('Redis connected');
+      console.log('Redis connected successfully');
     } catch (error) {
       console.error(
-        'Redis connection failed:',
+        'Initial Redis connection failed:',
         error instanceof Error ? error.message : error,
       );
     }
@@ -59,28 +77,5 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
 
   isReady(): boolean {
     return this.client.isReady;
-  }
-
-  async ensureConnection(): Promise<void> {
-    if (this.client.isReady) {
-      return;
-    }
-
-    if (this.client.isOpen) {
-      return;
-    }
-
-    try {
-      await this.client.connect();
-
-      console.log('Redis reconnected');
-    } catch (error) {
-      console.error(
-        'Redis reconnect failed:',
-        error instanceof Error ? error.message : error,
-      );
-
-      throw error;
-    }
   }
 }
