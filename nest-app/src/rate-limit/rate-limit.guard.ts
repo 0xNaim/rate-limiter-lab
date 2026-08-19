@@ -5,10 +5,15 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Request, Response } from 'express';
-import { RATE_LIMIT_KEY, RateLimitOptions } from './rate-limit.decorator';
+import {
+  RATE_LIMIT_KEY,
+  RateLimitIdentity,
+  RateLimitOptions,
+} from './rate-limit.decorator';
 import { RateLimitService } from './rate-limit.service';
 
 @Injectable()
@@ -17,6 +22,40 @@ export class RateLimitGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly rateLimitService: RateLimitService,
   ) {}
+
+  private getIdentity(
+    request: Request,
+    identityType: RateLimitIdentity,
+  ): string {
+    switch (identityType) {
+      case 'ip':
+        return `ip:${request.ip}`;
+
+      // case 'user': {
+      //   const user = request.user;
+
+      //   if (!user?.id) {
+      //     throw new UnauthorizedException('User authentication required');
+      //   }
+
+      //   return `user:${user.id}`;
+      // }
+
+      case 'apiKey': {
+        const raw = request.headers['x-api-key'];
+        const apiKey = Array.isArray(raw) ? raw[0] : raw;
+
+        if (!apiKey) {
+          throw new UnauthorizedException('API key required');
+        }
+
+        return `apikey:${apiKey}`;
+      }
+
+      default:
+        throw new Error('Unsupported rate limit identity');
+    }
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const options = this.reflector.get<RateLimitOptions>(
@@ -30,9 +69,7 @@ export class RateLimitGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest<Request>();
     const response = context.switchToHttp().getResponse<Response>();
-
-    const clientIp = request.ip;
-    const identity = `id:${clientIp}`;
+    const identity = this.getIdentity(request, options.identity);
 
     try {
       const result = await this.rateLimitService.check(

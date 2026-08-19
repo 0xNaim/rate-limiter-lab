@@ -16,6 +16,7 @@ export class AppController {
   @RateLimit({
     limit: 10,
     window: 60,
+    identity: 'ip',
     failureMode: 'closed',
   })
   @Post('upload')
@@ -29,6 +30,7 @@ export class AppController {
   @RateLimit({
     limit: 5,
     window: 60,
+    identity: 'ip',
     failureMode: 'closed',
   })
   @Post('login')
@@ -42,6 +44,7 @@ export class AppController {
   @RateLimit({
     limit: 100,
     window: 60,
+    identity: 'ip',
     failureMode: 'open',
   })
   @Get('products')
